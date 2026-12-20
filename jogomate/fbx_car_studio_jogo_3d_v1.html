@@ -1,0 +1,2453 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Apex FBX — Jogo de Carro 3D</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Fonte Inter & Orbitron para o visual esportivo -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+  <!-- Import Map para Three.js e addons (FBXLoader + fflate) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #090d16;
+      font-family: 'Inter', sans-serif;
+      color: #f1f5f9;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .font-display {
+      font-family: 'Orbitron', sans-serif;
+    }
+    /* Custom scrollbar para o painel lateral */
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.5);
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(56, 189, 248, 0.4);
+      border-radius: 999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(56, 189, 248, 0.7);
+    }
+    /* Range slider estilizado */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      background: #1e293b;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      border: 2px solid #0f172a;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
+      transition: transform 0.15s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+    .key-badge {
+      transition: all 0.08s ease;
+    }
+    .key-badge.active {
+      background-color: #38bdf8 !important;
+      color: #0f172a !important;
+      border-color: #7dd3fc !important;
+      transform: translateY(1px);
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.7);
+    }
+    @keyframes scoreFloatUp {
+      0% {
+        opacity: 0;
+        transform: translate(-50%, 0) scale(0.7);
+      }
+      18% {
+        opacity: 1;
+        transform: translate(-50%, -18px) scale(1.15);
+      }
+      100% {
+        opacity: 0;
+        transform: translate(-50%, -72px) scale(0.95);
+      }
+    }
+    .score-popup {
+      position: fixed;
+      z-index: 40;
+      pointer-events: none;
+      font-family: 'Orbitron', sans-serif;
+      font-weight: 900;
+      font-size: 1.05rem;
+      color: #fde047;
+      text-shadow: 0 2px 10px rgba(180, 83, 9, 0.95), 0 0 16px rgba(250, 204, 21, 0.75);
+      white-space: nowrap;
+      animation: scoreFloatUp 0.95s ease-out forwards;
+    }
+    @keyframes hudPop {
+      0% { transform: scale(1); }
+      45% { transform: scale(1.32); color: #fef08a; }
+      100% { transform: scale(1); }
+    }
+    .hud-pop {
+      display: inline-block;
+      animation: hudPop 0.35s ease-out;
+    }
+    @keyframes damageFlash {
+      0% { opacity: 0.72; }
+      100% { opacity: 0; }
+    }
+    #damage-flash {
+      position: fixed;
+      inset: 0;
+      z-index: 35;
+      pointer-events: none;
+      opacity: 0;
+      background: radial-gradient(circle, rgba(239, 68, 68, 0.08) 25%, rgba(220, 38, 38, 0.65) 100%);
+    }
+    #damage-flash.active {
+      animation: damageFlash 0.45s ease-out forwards;
+    }
+    .glass-panel {
+      background: rgba(9, 13, 22, 0.82);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Container do Canvas Three.js -->
+  <div id="canvas-container"></div>
+  <div id="damage-flash"></div>
+
+  <!-- Barra Superior Compacta -->
+  <header class="fixed top-3 left-3 right-3 z-20 flex items-center justify-between pointer-events-none">
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <button id="btn-toggle-panel" title="Abrir/Fechar Garagem" class="glass-panel hover:bg-slate-800/90 text-slate-200 px-3 py-2 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2 transition active:scale-95">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        <span class="hidden sm:inline">Garagem</span>
+      </button>
+
+      <div class="glass-panel px-3 py-2 rounded-xl text-xs font-mono text-slate-300 flex items-center gap-3 shadow-lg">
+        <span>HP: <strong id="hud-hp" class="text-rose-400">100</strong></span>
+        <span class="text-slate-600">|</span>
+        <span>ESCUDO: <strong id="hud-shield" class="text-sky-400">OFF</strong></span>
+        <span class="text-slate-600">|</span>
+        <span>PNEUS: <strong id="hud-tires" class="text-amber-400">0/0</strong></span>
+        <span class="text-slate-600">|</span>
+        <span>LATAS: <strong id="hud-cans" class="text-cyan-300">0/0</strong></span>
+        <span class="text-slate-600">|</span>
+        <span>PTS: <strong id="hud-score" class="text-yellow-300">0</strong></span>
+        <span class="text-slate-600 hidden sm:inline">|</span>
+        <span class="hidden sm:inline">FPS: <strong id="hud-fps" class="text-sky-400">60</strong></span>
+        <span class="text-slate-600 hidden sm:inline">|</span>
+        <span class="hidden sm:inline">CÂM: <strong id="hud-cam-mode" class="text-amber-400">Perseguição</strong></span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <div class="glass-panel px-3 py-2 rounded-xl text-xs font-mono text-slate-300 hidden sm:flex items-center gap-3 shadow-lg">
+        <span>FPS: <strong id="hud-fps" class="text-sky-400">60</strong></span>
+        <span class="text-slate-600">|</span>
+        <span>CÂM: <strong id="hud-cam-mode" class="text-amber-400">Perseguição</strong></span>
+      </div>
+
+      <button id="btn-cam" title="Alternar Câmera (C)" class="glass-panel hover:bg-slate-800/90 text-slate-200 p-2 rounded-xl shadow-lg transition active:scale-95">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+      </button>
+
+      <button id="btn-reset-car" title="Resetar Posição (R)" class="glass-panel hover:bg-slate-800/90 text-slate-200 p-2 rounded-xl shadow-lg transition active:scale-95">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+      </button>
+
+      <button id="btn-fullscreen" title="Tela Cheia" class="glass-panel hover:bg-slate-800/90 text-slate-200 p-2 rounded-xl shadow-lg transition active:scale-95">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Painel Lateral Recolhível: Garagem / Upload FBX + Textura -->
+  <aside id="side-panel" class="fixed top-16 left-3 bottom-3 w-[calc(100vw-1.5rem)] max-w-[340px] z-30 glass-panel rounded-2xl shadow-2xl flex flex-col transition-transform duration-300 ease-out">
+    <div class="p-4 border-b border-slate-700/60 flex items-center justify-between">
+      <div>
+        <h2 class="font-display font-bold text-sm tracking-wider text-white">GARAGEM 3D</h2>
+        <p class="text-[11px] text-slate-400">Carregue seu .FBX e textura separada</p>
+      </div>
+      <button id="btn-close-panel" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800/80 transition">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="flex-1 overflow-y-auto custom-scroll p-4 space-y-4">
+      <!-- Status Banner -->
+      <div id="status-box" class="rounded-xl p-3 text-xs border border-sky-500/30 bg-sky-500/10 text-sky-200 flex items-start gap-2.5">
+        <span id="status-dot" class="mt-0.5 w-2.5 h-2.5 rounded-full bg-sky-400 shrink-0"></span>
+        <span id="status-text">Carro Padrão (Demo) carregado. Use WASD ou Setas para dirigir!</span>
+      </div>
+
+      <!-- Botão Carro Padrão -->
+      <button id="btn-load-demo" class="w-full py-2.5 px-3 rounded-xl bg-slate-800/90 hover:bg-slate-700/90 border border-slate-600/60 text-xs font-semibold text-white flex items-center justify-center gap-2 transition active:scale-[0.98]">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>
+        Carregar Carro Padrão (Demo)
+      </button>
+
+      <!-- Uploads -->
+      <div class="space-y-3">
+        <!-- Upload FBX -->
+        <label class="block">
+          <span class="text-xs font-semibold text-slate-300 flex items-center justify-between mb-1.5">
+            <span>1. Modelo 3D (.fbx)</span>
+            <span id="fbx-filename" class="text-[10px] text-sky-400 truncate max-w-[140px]">Nenhum</span>
+          </span>
+          <div class="relative flex items-center justify-center w-full border border-dashed border-slate-600 hover:border-sky-400/80 bg-slate-900/60 rounded-xl px-3 py-3 cursor-pointer transition group">
+            <input id="input-fbx" type="file" accept=".fbx" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+            <div class="text-center pointer-events-none">
+              <p class="text-xs font-medium text-slate-200 group-hover:text-sky-300">Selecionar arquivo .FBX</p>
+              <p class="text-[10px] text-slate-500 mt-0.5">Suporta FBX binário e ASCII</p>
+            </div>
+          </div>
+        </label>
+
+        <!-- Upload Textura -->
+        <label class="block">
+          <span class="text-xs font-semibold text-slate-300 flex items-center justify-between mb-1.5">
+            <span>2. Textura (.png, .jpg, .webp)</span>
+            <span id="tex-filename" class="text-[10px] text-amber-400 truncate max-w-[140px]">Nenhuma</span>
+          </span>
+          <div class="relative flex items-center justify-center w-full border border-dashed border-slate-600 hover:border-amber-400/80 bg-slate-900/60 rounded-xl px-3 py-3 cursor-pointer transition group">
+            <input id="input-texture" type="file" accept=".png,.jpg,.jpeg,.webp,image/*" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+            <div class="text-center pointer-events-none">
+              <p class="text-xs font-medium text-slate-200 group-hover:text-amber-300">Selecionar imagem de textura</p>
+              <p class="text-[10px] text-slate-500 mt-0.5">Aplicada em tempo real no modelo</p>
+            </div>
+          </div>
+        </label>
+      </div>
+
+      <!-- Ajustes do Modelo FBX -->
+      <div class="pt-3 border-t border-slate-700/60 space-y-3">
+        <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Ajustes do Modelo</h3>
+
+        <!-- Escala -->
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-slate-300">Escala</span>
+            <span id="val-scale" class="font-mono text-sky-400">1.00x</span>
+          </div>
+          <input id="ctrl-scale" type="range" min="0.2" max="4.0" step="0.05" value="1.0" class="w-full" />
+        </div>
+
+        <!-- Rotação Inicial -->
+        <div>
+          <div class="flex justify-between text-xs mb-1.5">
+            <span class="text-slate-300">Rotação da Frente (Y)</span>
+            <span id="val-rot" class="font-mono text-sky-400">0°</span>
+          </div>
+          <div class="grid grid-cols-4 gap-1.5">
+            <button data-rot="0" class="rot-btn py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition">0°</button>
+            <button data-rot="90" class="rot-btn py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 transition">90°</button>
+            <button data-rot="180" class="rot-btn py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 transition">180°</button>
+            <button data-rot="270" class="rot-btn py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 transition">270°</button>
+          </div>
+        </div>
+
+        <!-- Offset Y -->
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-slate-300">Altura / Offset Y</span>
+            <span id="val-offset-y" class="font-mono text-sky-400">0.00 m</span>
+          </div>
+          <input id="ctrl-offset-y" type="range" min="-2.0" max="2.5" step="0.05" value="0.0" class="w-full" />
+        </div>
+      </div>
+
+      <!-- Ajustes de Material & Textura -->
+      <div class="pt-3 border-t border-slate-700/60 space-y-3">
+        <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Material &amp; Textura</h3>
+
+        <!-- Flip Y -->
+        <label class="flex items-center justify-between cursor-pointer bg-slate-900/50 p-2.5 rounded-xl border border-slate-700/50">
+          <span class="text-xs text-slate-200">Inverter Eixo Y da Textura (flipY)</span>
+          <input id="ctrl-flipy" type="checkbox" checked class="w-4 h-4 accent-sky-400 rounded cursor-pointer" />
+        </label>
+
+        <!-- Rugosidade -->
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-slate-300">Rugosidade (Roughness)</span>
+            <span id="val-roughness" class="font-mono text-sky-400">0.45</span>
+          </div>
+          <input id="ctrl-roughness" type="range" min="0.0" max="1.0" step="0.05" value="0.45" class="w-full" />
+        </div>
+
+        <!-- Metalicidade -->
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-slate-300">Metalicidade (Metalness)</span>
+            <span id="val-metalness" class="font-mono text-sky-400">0.20</span>
+          </div>
+          <input id="ctrl-metalness" type="range" min="0.0" max="1.0" step="0.05" value="0.20" class="w-full" />
+        </div>
+
+        <!-- Tipo de Material -->
+        <div>
+          <label class="text-xs text-slate-300 block mb-1">Tipo de Material</label>
+          <select id="ctrl-mat-type" class="w-full bg-slate-900 border border-slate-700 text-xs text-slate-200 rounded-xl px-3 py-2 outline-none focus:border-sky-400">
+            <option value="standard">Standard (PBR Realista)</option>
+            <option value="basic">Basic (Sem Sombra / Mais Brilhante)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Botão Aplicar / Reiniciar -->
+      <button id="btn-apply-restart" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-slate-950 font-bold text-xs uppercase tracking-wider shadow-lg shadow-sky-500/20 transition active:scale-[0.98]">
+        Aplicar / Reiniciar Carro
+      </button>
+    </div>
+  </aside>
+
+  <!-- HUD Inferior: Indicador de Teclas (Esquerda) e Velocímetro (Direita) -->
+  <div class="fixed bottom-4 left-4 right-4 z-20 flex items-end justify-between pointer-events-none">
+    <!-- Teclas de Controle -->
+    <div id="controls-hint" class="hidden md:flex flex-col gap-1.5 glass-panel p-3 rounded-2xl pointer-events-auto shadow-xl ml-auto md:ml-0 transition-opacity duration-300">
+      <div class="flex items-center justify-center gap-1">
+        <span id="key-w" class="key-badge w-7 h-7 rounded-lg bg-slate-800/90 border border-slate-600 text-[11px] font-bold flex items-center justify-center text-slate-200">W</span>
+      </div>
+      <div class="flex items-center justify-center gap-1">
+        <span id="key-a" class="key-badge w-7 h-7 rounded-lg bg-slate-800/90 border border-slate-600 text-[11px] font-bold flex items-center justify-center text-slate-200">A</span>
+        <span id="key-s" class="key-badge w-7 h-7 rounded-lg bg-slate-800/90 border border-slate-600 text-[11px] font-bold flex items-center justify-center text-slate-200">S</span>
+        <span id="key-d" class="key-badge w-7 h-7 rounded-lg bg-slate-800/90 border border-slate-600 text-[11px] font-bold flex items-center justify-center text-slate-200">D</span>
+      </div>
+      <div class="flex items-center gap-1 mt-0.5">
+        <span id="key-space" title="Pular (Espaço / J)" class="key-badge px-2.5 h-6 rounded-lg bg-slate-800/90 border border-slate-600 text-[10px] font-bold flex items-center justify-center text-sky-300">ESPAÇO · PULAR</span>
+        <span id="key-shift" title="Drift (Shift / E)" class="key-badge px-2 h-6 rounded-lg bg-slate-800/90 border border-slate-600 text-[10px] font-bold flex items-center justify-center text-amber-300">SHIFT · DRIFT</span>
+        <span id="key-r" title="Resetar (R)" class="key-badge px-2 h-6 rounded-lg bg-slate-800/90 border border-slate-600 text-[10px] font-bold flex items-center justify-center text-slate-300">R</span>
+        <span id="key-c" title="Câmera (C)" class="key-badge px-2 h-6 rounded-lg bg-slate-800/90 border border-slate-600 text-[10px] font-bold flex items-center justify-center text-slate-300">C</span>
+      </div>
+    </div>
+
+    <!-- Controles Touch para Mobile -->
+    <div class="flex md:hidden items-end gap-2 pointer-events-auto">
+      <div class="flex gap-2">
+        <button id="touch-left" class="glass-panel w-14 h-14 rounded-2xl flex items-center justify-center text-xl font-bold active:bg-sky-500 active:text-slate-950">◀</button>
+        <button id="touch-right" class="glass-panel w-14 h-14 rounded-2xl flex items-center justify-center text-xl font-bold active:bg-sky-500 active:text-slate-950">▶</button>
+      </div>
+    </div>
+
+    <!-- Velocímetro Digital, Marcha & Indicador de Pulo -->
+    <div class="flex items-end gap-3 pointer-events-auto">
+      <div class="flex md:hidden flex-col gap-2">
+        <button id="touch-jump" class="glass-panel px-3 h-11 rounded-2xl flex items-center justify-center text-xs font-bold tracking-wider uppercase text-sky-300 border border-sky-400/40 active:bg-sky-500 active:text-slate-950">Pular</button>
+        <button id="touch-up" class="glass-panel w-14 h-14 rounded-2xl flex items-center justify-center text-xl font-bold active:bg-emerald-500 active:text-slate-950">▲</button>
+        <button id="touch-down" class="glass-panel w-14 h-14 rounded-2xl flex items-center justify-center text-xl font-bold active:bg-rose-500 active:text-slate-950">▼</button>
+      </div>
+
+      <div class="glass-panel px-5 py-3.5 rounded-2xl shadow-2xl flex items-center gap-4 border border-slate-700/70">
+        <!-- Status / Altura do Pulo -->
+        <div id="hud-air-box" class="hidden flex-col items-center">
+          <span class="text-[10px] uppercase tracking-widest text-sky-400 font-semibold">No Ar</span>
+          <div id="hud-altitude" class="font-display text-lg font-bold text-sky-300 leading-none mt-1 tabular-nums">0.0m</div>
+        </div>
+
+        <div id="hud-air-divider" class="hidden w-px h-10 bg-slate-700/80"></div>
+
+        <!-- Marcha -->
+        <div class="flex flex-col items-center">
+          <span class="text-[10px] uppercase tracking-widest text-slate-400 font-semibold">Marcha</span>
+          <div id="hud-gear" class="font-display text-3xl font-black text-amber-400 leading-none mt-1">N</div>
+        </div>
+
+        <div class="w-px h-10 bg-slate-700/80"></div>
+
+        <!-- Velocidade -->
+        <div class="text-right min-w-[92px]">
+          <div id="hud-speed" class="font-display text-4xl font-black text-white leading-none tabular-nums">0</div>
+          <div class="text-[10px] uppercase tracking-widest text-sky-400 font-bold mt-1">km/h</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Minimapa no canto superior direito (abaixo da barra) -->
+  <div class="fixed top-16 right-3 z-20 pointer-events-none hidden sm:block">
+    <div class="glass-panel p-2 rounded-2xl shadow-xl border border-slate-700/60">
+      <div class="flex items-center justify-between px-1 mb-1">
+        <span class="text-[9px] font-bold uppercase tracking-widest text-slate-400">Circuito</span>
+        <span id="hud-lap-progress" class="text-[9px] font-mono text-sky-400">0%</span>
+      </div>
+      <canvas id="minimap-canvas" width="136" height="96" class="rounded-lg bg-slate-950/80 block"></canvas>
+    </div>
+  </div>
+
+  <!-- Script Principal Three.js -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+
+    // =========================================================================
+    // REFERÊNCIAS DO DOM & ESTADO GLOBAL
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const sidePanel = document.getElementById('side-panel');
+    const statusBox = document.getElementById('status-box');
+    const statusDot = document.getElementById('status-dot');
+    const statusText = document.getElementById('status-text');
+
+    const hudFps = document.getElementById('hud-fps');
+    const hudCamMode = document.getElementById('hud-cam-mode');
+    const hudSpeed = document.getElementById('hud-speed');
+    const hudGear = document.getElementById('hud-gear');
+    const hudAirBox = document.getElementById('hud-air-box');
+    const hudAirDivider = document.getElementById('hud-air-divider');
+    const hudAltitude = document.getElementById('hud-altitude');
+    const hudLapProgress = document.getElementById('hud-lap-progress');
+    const hudTires = document.getElementById('hud-tires');
+    const hudCans = document.getElementById('hud-cans');
+    const hudScore = document.getElementById('hud-score');
+    const hudHp = document.getElementById('hud-hp');
+    const hudShield = document.getElementById('hud-shield');
+    const damageFlash = document.getElementById('damage-flash');
+    const minimapCanvas = document.getElementById('minimap-canvas');
+    const minimapCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
+
+    function setStatus(msg, type = 'info') {
+      if (!statusText || !statusBox || !statusDot) return;
+      statusText.textContent = msg;
+      if (type === 'success') {
+        statusBox.className = 'rounded-xl p-3 text-xs border border-emerald-500/30 bg-emerald-500/10 text-emerald-200 flex items-start gap-2.5';
+        statusDot.className = 'mt-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0';
+      } else if (type === 'error') {
+        statusBox.className = 'rounded-xl p-3 text-xs border border-rose-500/30 bg-rose-500/10 text-rose-200 flex items-start gap-2.5';
+        statusDot.className = 'mt-0.5 w-2.5 h-2.5 rounded-full bg-rose-400 shrink-0';
+      } else if (type === 'loading') {
+        statusBox.className = 'rounded-xl p-3 text-xs border border-amber-500/30 bg-amber-500/10 text-amber-200 flex items-start gap-2.5';
+        statusDot.className = 'mt-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0';
+      } else {
+        statusBox.className = 'rounded-xl p-3 text-xs border border-sky-500/30 bg-sky-500/10 text-sky-200 flex items-start gap-2.5';
+        statusDot.className = 'mt-0.5 w-2.5 h-2.5 rounded-full bg-sky-400 shrink-0';
+      }
+    }
+
+    const state = {
+      // Modelo e textura
+      fbxObject: null,
+      fbxObjectUrl: null,
+      texture: null,
+      textureObjectUrl: null,
+      isDemoCar: true,
+      fbxBaseScale: 1,
+      fbxBaseOffsetY: 0,
+      fbxBaseSize: new THREE.Vector3(),
+
+      // Ajustes do usuário
+      userScale: 1.0,
+      userRotDeg: 0,
+      userOffsetY: 0.0,
+      flipY: true,
+      roughness: 0.45,
+      metalness: 0.20,
+      matType: 'standard',
+
+      // Física arcade do carro
+      position: new THREE.Vector3(0, 0, 120),
+      heading: Math.PI / 2,
+      speed: 0,
+      maxSpeed: 52,
+      maxReverse: -18,
+      acceleration: 28,
+      braking: 36,
+      friction: 10,
+      steerSpeed: 2.2,
+      driftFactor: 1.0,
+      bodyRoll: 0,
+      bodyPitch: 0,
+
+      // Física vertical / Pulo
+      groundY: 0,
+      velocityY: 0,
+      gravity: 28,
+      jumpForce: 13.5,
+      isGrounded: true,
+      coyoteTime: 0,
+      coyoteDuration: 0.14,
+      landingCompression: 0,
+
+      // Câmera
+      camMode: 0,
+      camNames: ['Perseguição', 'Próxima', 'Aérea'],
+      camPos: new THREE.Vector3(-12, 5, 120),
+      camLook: new THREE.Vector3(0, 1.2, 120),
+      // Coletáveis (Pneus e Latas)
+      tiresCollected: 0,
+      tiresTotal: 0,
+      cansCollected: 0,
+      cansTotal: 0,
+      score: 0,
+      hp: 100,
+      maxHp: 100,
+      invulnTimer: 0,
+      shieldTimer: 0,
+      shieldDuration: 10,
+
+      // Controles
+      keys: {
+        forward: false,
+        backward: false,
+        left: false,
+        right: false,
+        handbrake: false,
+        jump: false
+      }
+    };
+
+    // =========================================================================
+    // CENA, RENDERER & ILUMINAÇÃO DIURNA (DESERTO)
+    // =========================================================================
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xe6c89c);
+    scene.fog = new THREE.FogExp2(0xead2a8, 0.00125);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1400);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    container.appendChild(renderer.domElement);
+
+    // Céu Diurno de Deserto em Gradiente (Sky Dome) + Sol Brilhante
+    const skyCanvas = document.createElement('canvas');
+    skyCanvas.width = 512;
+    skyCanvas.height = 512;
+    const skyCtx = skyCanvas.getContext('2d');
+    const skyGrad = skyCtx.createLinearGradient(0, 0, 0, 512);
+    skyGrad.addColorStop(0.0, '#1e64b8');   // Azul intenso no zênite
+    skyGrad.addColorStop(0.42, '#5aa2e8');  // Azul celeste
+    skyGrad.addColorStop(0.75, '#efd9b4');  // Areia clara no horizonte
+    skyGrad.addColorStop(1.0, '#f7e5c3');   // Calor solar no horizonte
+    skyCtx.fillStyle = skyGrad;
+    skyCtx.fillRect(0, 0, 512, 512);
+    const skyTex = new THREE.CanvasTexture(skyCanvas);
+    skyTex.colorSpace = THREE.SRGBColorSpace;
+
+    const skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(950, 32, 20),
+      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
+    );
+    scene.add(skyDome);
+
+    // Disco Solar
+    const sunDisc = new THREE.Mesh(
+      new THREE.SphereGeometry(26, 20, 20),
+      new THREE.MeshBasicMaterial({ color: 0xfff8d6, fog: false })
+    );
+    sunDisc.position.set(320, 420, -480);
+    scene.add(sunDisc);
+
+    // Luz Ambiente & Hemisférica (céu azul + reflexo quente da areia)
+    const ambientLight = new THREE.AmbientLight(0xfff5e0, 0.5);
+    scene.add(ambientLight);
+
+    const hemiLight = new THREE.HemisphereLight(0xcbe6ff, 0xd4a36a, 1.05);
+    hemiLight.position.set(0, 120, 0);
+    scene.add(hemiLight);
+
+    // Luz Direcional (Sol) com sombras suaves
+    const dirLight = new THREE.DirectionalLight(0xfff8e7, 2.15);
+    dirLight.position.set(80, 140, 60);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    dirLight.shadow.camera.near = 10;
+    dirLight.shadow.camera.far = 420;
+    const d = 180;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    dirLight.shadow.bias = -0.0005;
+    scene.add(dirLight);
+    scene.add(dirLight.target);
+
+    // =========================================================================
+    // TEXTURAS PROCEDURAIS & CENÁRIO / PISTA LONGA 3D
+    // =========================================================================
+    const TRACK_WIDTH = 22;
+    const TRACK_HALF = TRACK_WIDTH / 2;
+    let trackCurve = null;
+    let trackPoints2D = [];
+    let rampsData = [];
+    let clouds = [];
+    let collectibleTires = [];
+    let collectibleCans = [];
+    let giantDynamites = [];
+    let shieldOrbs = [];
+
+    function createDesertTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#d9b37c';
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Ondulações sutis de dunas e grãos de areia
+      for (let y = 0; y < 512; y += 14) {
+        ctx.fillStyle = y % 28 === 0 ? 'rgba(196, 152, 92, 0.22)' : 'rgba(235, 206, 154, 0.20)';
+        ctx.fillRect(0, y, 512, 6);
+      }
+      for (let i = 0; i < 4200; i++) {
+        const x = Math.random() * 512;
+        const y = Math.random() * 512;
+        const r = 1 + Math.random() * 3;
+        const pick = Math.random();
+        if (pick < 0.45) ctx.fillStyle = 'rgba(240, 214, 168, 0.35)';
+        else if (pick < 0.85) ctx.fillStyle = 'rgba(176, 130, 74, 0.30)';
+        else ctx.fillStyle = 'rgba(145, 98, 52, 0.16)';
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(60, 60);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createCactusMesh() {
+      const cactus = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color: 0x3b7a42, roughness: 0.88 });
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 5.2, 7), mat);
+      trunk.position.y = 2.6;
+      trunk.castShadow = true;
+      cactus.add(trunk);
+
+      const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 2.1, 6), mat);
+      armL.position.set(-0.9, 3.0, 0);
+      armL.rotation.z = Math.PI / 2.2;
+      armL.castShadow = true;
+      const armLUp = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 1.8, 6), mat);
+      armLUp.position.set(-1.75, 3.9, 0);
+      armLUp.castShadow = true;
+
+      const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 1.9, 6), mat);
+      armR.position.set(0.85, 2.5, 0);
+      armR.rotation.z = -Math.PI / 2.2;
+      armR.castShadow = true;
+      const armRUp = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 1.5, 6), mat);
+      armRUp.position.set(1.6, 3.3, 0);
+      armRUp.castShadow = true;
+
+      cactus.add(armL, armLUp, armR, armRUp);
+      return cactus;
+    }
+
+    function buildMountainsAndClouds() {
+      const mountainGroup = new THREE.Group();
+
+      // Gera um pico desértico (arenito base -> ocre -> terracota claro)
+      const createMountainMesh = (radius, height, radialSegs) => {
+        const geo = new THREE.ConeGeometry(radius, height, radialSegs, 5);
+        const pos = geo.attributes.position;
+        const colors = [];
+        const baseColor = new THREE.Color(0xc4955e);
+        const midColor = new THREE.Color(0xa6633e);
+        const topColor = new THREE.Color(0xd99b66);
+        const tmpColor = new THREE.Color();
+
+        for (let i = 0; i < pos.count; i++) {
+          let x = pos.getX(i);
+          let y = pos.getY(i);
+          let z = pos.getZ(i);
+
+          const hNorm = (y + height / 2) / height;
+          if (hNorm < 0.96 && hNorm > 0.02) {
+            const noise = Math.sin(x * 0.08) * Math.cos(z * 0.08) * 0.14 + Math.sin(x * 0.03 + z * 0.05) * 0.12;
+            const scale = 1 + noise * (1 - hNorm * 0.5);
+            x *= scale;
+            z *= scale;
+            pos.setXYZ(i, x, y, z);
+          }
+
+          if (hNorm > 0.65) {
+            tmpColor.copy(midColor).lerp(topColor, Math.min(1, (hNorm - 0.65) / 0.3));
+          } else if (hNorm > 0.25) {
+            tmpColor.copy(baseColor).lerp(midColor, Math.min(1, (hNorm - 0.25) / 0.4));
+          } else {
+            tmpColor.copy(baseColor);
+          }
+          colors.push(tmpColor.r, tmpColor.g, tmpColor.b);
+        }
+
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        geo.computeVertexNormals();
+        const mat = new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.94,
+          metalness: 0.02,
+          flatShading: true
+        });
+        return new THREE.Mesh(geo, mat);
+      };
+
+      // Anel externo de grandes montanhas arenosas
+      const peakCount = 26;
+      for (let i = 0; i < peakCount; i++) {
+        const angle = (i / peakCount) * Math.PI * 2;
+        const dist = 480 + (i % 4) * 58;
+        const radius = 95 + (i % 5) * 28;
+        const height = 125 + (i % 4) * 48 + (i % 2) * 22;
+        const peak = createMountainMesh(radius, height, 11);
+        peak.position.set(
+          Math.cos(angle) * dist * 1.18,
+          height / 2 - 6,
+          Math.sin(angle) * dist * 0.88
+        );
+        peak.rotation.y = angle + (i % 3) * 0.4;
+        mountainGroup.add(peak);
+      }
+
+      // Dunas e rochas mais próximas com cactos espalhados
+      const duneMat = new THREE.MeshStandardMaterial({
+        color: 0xd19f64,
+        roughness: 0.95,
+        flatShading: true
+      });
+      const rockMat = new THREE.MeshStandardMaterial({
+        color: 0x9e6340,
+        roughness: 0.92,
+        flatShading: true
+      });
+
+      for (let i = 0; i < 20; i++) {
+        const angle = (i / 20) * Math.PI * 2 + 0.12;
+        const dist = 365 + (i % 3) * 32;
+        const r = 70 + (i % 4) * 18;
+        const h = 34 + (i % 3) * 18;
+        const dune = new THREE.Mesh(new THREE.ConeGeometry(r, h, 9), duneMat);
+        dune.position.set(
+          Math.cos(angle) * dist * 1.16,
+          h / 2 - 4,
+          Math.sin(angle) * dist * 0.82
+        );
+        dune.rotation.y = angle;
+        mountainGroup.add(dune);
+
+        for (let t = 0; t < 2; t++) {
+          const tAngle = angle + (t - 0.5) * 0.08;
+          const tDist = dist - r * 0.72 - t * 10;
+          const tx = Math.cos(tAngle) * tDist * 1.14;
+          const tz = Math.sin(tAngle) * tDist * 0.8;
+          if ((i + t) % 2 === 0) {
+            const cactus = createCactusMesh();
+            cactus.position.set(tx, 0, tz);
+            cactus.rotation.y = tAngle;
+            mountainGroup.add(cactus);
+          } else {
+            const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(3.2 + (i % 3), 0), rockMat);
+            rock.position.set(tx, 1.4, tz);
+            rock.scale.set(1.4, 0.7, 1.1);
+            mountainGroup.add(rock);
+          }
+        }
+      }
+
+      scene.add(mountainGroup);
+
+      // Nuvens brancas fofas flutuando lentamente no céu
+      const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.88 });
+      const puffGeo = new THREE.SphereGeometry(14, 10, 8);
+      for (let i = 0; i < 16; i++) {
+        const cloud = new THREE.Group();
+        const puffs = 3 + (i % 3);
+        for (let p = 0; p < puffs; p++) {
+          const puff = new THREE.Mesh(puffGeo, cloudMat);
+          puff.position.set((p - 1.2) * 16, (p % 2) * 4.5, (p % 2 - 0.5) * 6);
+          puff.scale.set(1.25 + (p % 2) * 0.35, 0.55, 0.95);
+          cloud.add(puff);
+        }
+        cloud.position.set(
+          -520 + (i % 4) * 320 + Math.random() * 80,
+          175 + (i % 3) * 38,
+          -420 + Math.floor(i / 4) * 260
+        );
+        cloud.userData.speed = 3.5 + (i % 4) * 1.4;
+        scene.add(cloud);
+        clouds.push(cloud);
+      }
+    }
+
+    function createAsphaltTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#252932';
+      ctx.fillRect(0, 0, 256, 256);
+
+      // Ruído fino de asfalto
+      for (let i = 0; i < 6000; i++) {
+        const x = Math.random() * 256;
+        const y = Math.random() * 256;
+        const shade = 28 + Math.floor(Math.random() * 30);
+        ctx.fillStyle = `rgb(${shade},${shade},${shade + 4})`;
+        ctx.fillRect(x, y, 2, 2);
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(1, 1);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function buildTrackRibbon(curve, width, segments) {
+      const positions = [];
+      const uvs = [];
+      const indices = [];
+      const half = width / 2;
+
+      for (let i = 0; i <= segments; i++) {
+        const t = i / segments;
+        const pt = curve.getPointAt(t);
+        const tangent = curve.getTangentAt(t).normalize();
+        const right = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+
+        const leftPt = pt.clone().addScaledVector(right, -half);
+        const rightPt = pt.clone().addScaledVector(right, half);
+
+        positions.push(leftPt.x, 0.03, leftPt.z);
+        positions.push(rightPt.x, 0.03, rightPt.z);
+
+        uvs.push(0, t * 48);
+        uvs.push(1, t * 48);
+
+        if (i < segments) {
+          const base = i * 2;
+          indices.push(base, base + 1, base + 2);
+          indices.push(base + 1, base + 3, base + 2);
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function addRampAt(t, lateralOffset = 0, width = 7, length = 12, height = 2.4) {
+      const pt = trackCurve.getPointAt(t);
+      const tangent = trackCurve.getTangentAt(t).normalize();
+      const right = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+      const center = pt.clone().addScaledVector(right, lateralOffset);
+      const angle = Math.atan2(tangent.x, tangent.z);
+
+      // Malha visual da rampa (prisma triangular)
+      const shape = new THREE.Shape();
+      shape.moveTo(0, 0);
+      shape.lineTo(length, 0);
+      shape.lineTo(length, height);
+      shape.closePath();
+
+      const extrudeGeo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false });
+      extrudeGeo.center();
+      // Ajusta para que Z local seja a direção da subida (-length/2 -> +length/2)
+      extrudeGeo.rotateY(-Math.PI / 2);
+
+      const rampMat = new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        roughness: 0.45,
+        metalness: 0.2
+      });
+      const rampMesh = new THREE.Mesh(extrudeGeo, rampMat);
+      rampMesh.position.set(center.x, height / 2, center.z);
+      rampMesh.rotation.y = angle;
+      rampMesh.castShadow = true;
+      rampMesh.receiveShadow = true;
+      scene.add(rampMesh);
+
+      // Faixa de destaque no topo
+      const stripeGeo = new THREE.BoxGeometry(width + 0.1, 0.18, 0.5);
+      const stripeMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      const stripe = new THREE.Mesh(stripeGeo, stripeMat);
+      stripe.position.set(
+        center.x + tangent.x * (length / 2 - 0.2),
+        height + 0.02,
+        center.z + tangent.z * (length / 2 - 0.2)
+      );
+      stripe.rotation.y = angle;
+      scene.add(stripe);
+
+      rampsData.push({
+        cx: center.x,
+        cz: center.z,
+        tx: tangent.x,
+        tz: tangent.z,
+        rx: right.x,
+        rz: right.z,
+        halfW: width / 2,
+        halfL: length / 2,
+        height
+      });
+    }
+
+    function getGroundHeightAt(x, z) {
+      let maxH = 0;
+      for (let i = 0; i < rampsData.length; i++) {
+        const r = rampsData[i];
+        const dx = x - r.cx;
+        const dz = z - r.cz;
+        const localZ = dx * r.tx + dz * r.tz; // -halfL (base) até +halfL (topo)
+        const localX = dx * r.rx + dz * r.rz;
+        if (Math.abs(localX) <= r.halfW && localZ >= -r.halfL && localZ <= r.halfL) {
+          const t = (localZ + r.halfL) / (r.halfL * 2);
+          const h = t * r.height;
+          if (h > maxH) maxH = h;
+        }
+      }
+      return maxH;
+    }
+
+    function buildWorld() {
+      // Chão amplo de areia do deserto
+      const groundGeo = new THREE.PlaneGeometry(1600, 1600);
+      const groundMat = new THREE.MeshStandardMaterial({
+        map: createDesertTexture(),
+        roughness: 0.96,
+        metalness: 0.02
+      });
+      const ground = new THREE.Mesh(groundGeo, groundMat);
+      ground.rotation.x = -Math.PI / 2;
+      ground.receiveShadow = true;
+      scene.add(ground);
+
+      buildMountainsAndClouds();
+
+      // Traçado longo: Reta principal (+X) -> Curva aberta -> Chicane suave -> Grande Reta Oposta (-X) -> Curva de retorno
+      const controlPoints = [
+        new THREE.Vector3(-120, 0, 120),
+        new THREE.Vector3(0, 0, 120),      // Largada
+        new THREE.Vector3(140, 0, 120),
+        new THREE.Vector3(240, 0, 110),
+        new THREE.Vector3(290, 0, 50),
+        new THREE.Vector3(270, 0, -25),
+        new THREE.Vector3(205, 0, -60),
+        new THREE.Vector3(150, 0, -95),    // Chicane suave
+        new THREE.Vector3(85, 0, -125),
+        new THREE.Vector3(-40, 0, -125),   // Reta oposta longa
+        new THREE.Vector3(-180, 0, -125),
+        new THREE.Vector3(-270, 0, -85),
+        new THREE.Vector3(-295, 0, 0),
+        new THREE.Vector3(-255, 0, 85),
+        new THREE.Vector3(-195, 0, 118)
+      ];
+
+      trackCurve = new THREE.CatmullRomCurve3(controlPoints, true, 'catmullrom', 0.45);
+      const sampleCount = 320;
+      trackPoints2D = trackCurve.getPoints(sampleCount).map((p) => ({ x: p.x, z: p.z }));
+
+      // Faixa de asfalto
+      const trackGeo = buildTrackRibbon(trackCurve, TRACK_WIDTH, 320);
+      const trackMat = new THREE.MeshStandardMaterial({
+        map: createAsphaltTexture(),
+        roughness: 0.85,
+        metalness: 0.05
+      });
+      const track = new THREE.Mesh(trackGeo, trackMat);
+      track.receiveShadow = true;
+      scene.add(track);
+
+      // Materiais compartilhados para boa performance
+      const dashGeo = new THREE.BoxGeometry(0.42, 0.03, 3.8);
+      const dashMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
+      const curbGeo = new THREE.BoxGeometry(1.1, 0.16, 3.4);
+      const redMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6 });
+      const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
+      const poleGeo = new THREE.CylinderGeometry(0.14, 0.18, 7.5, 6);
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.5, roughness: 0.45 });
+      const lampGeo = new THREE.BoxGeometry(1.4, 0.25, 0.45);
+      const lampMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.35, metalness: 0.4 });
+      const signPostGeo = new THREE.BoxGeometry(0.18, 2.8, 0.18);
+      const signBoardGeo = new THREE.BoxGeometry(0.15, 1.4, 2.2);
+      const signBoardMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.4 });
+
+      // Faixas centrais, zebras, postes de luz e placas ao longo do circuito
+      const totalSteps = 220;
+      for (let i = 0; i < totalSteps; i++) {
+        const t = i / totalSteps;
+        const pt = trackCurve.getPointAt(t);
+        const tangent = trackCurve.getTangentAt(t).normalize();
+        const right = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+        const yaw = Math.atan2(tangent.x, tangent.z);
+
+        // Faixa central tracejada
+        if (i % 2 === 0) {
+          const dash = new THREE.Mesh(dashGeo, dashMat);
+          dash.position.set(pt.x, 0.04, pt.z);
+          dash.rotation.y = yaw;
+          dash.receiveShadow = true;
+          scene.add(dash);
+        }
+
+        // Zebras nas duas bordas
+        const curbMat = i % 2 === 0 ? redMat : whiteMat;
+        const cLeft = new THREE.Mesh(curbGeo, curbMat);
+        cLeft.position.set(pt.x - right.x * (TRACK_HALF + 0.45), 0.08, pt.z - right.z * (TRACK_HALF + 0.45));
+        cLeft.rotation.y = yaw;
+        cLeft.receiveShadow = true;
+        scene.add(cLeft);
+
+        const cRight = new THREE.Mesh(curbGeo, curbMat);
+        cRight.position.set(pt.x + right.x * (TRACK_HALF + 0.45), 0.08, pt.z + right.z * (TRACK_HALF + 0.45));
+        cRight.rotation.y = yaw;
+        cRight.receiveShadow = true;
+        scene.add(cRight);
+
+        // Postes de luz alternados para sensação de velocidade
+        if (i % 8 === 0) {
+          const side = (i / 8) % 2 === 0 ? 1 : -1;
+          const pPos = pt.clone().addScaledVector(right, side * (TRACK_HALF + 3.2));
+          const pole = new THREE.Mesh(poleGeo, poleMat);
+          pole.position.set(pPos.x, 3.75, pPos.z);
+          pole.castShadow = true;
+          scene.add(pole);
+
+          const lamp = new THREE.Mesh(lampGeo, lampMat);
+          lamp.position.set(pPos.x - right.x * side * 0.7, 7.5, pPos.z - right.z * side * 0.7);
+          lamp.rotation.y = yaw + Math.PI / 2;
+          scene.add(lamp);
+        }
+
+        // Placas de distância / curva
+        if (i % 18 === 9) {
+          const sPos = pt.clone().addScaledVector(right, -(TRACK_HALF + 2.8));
+          const post = new THREE.Mesh(signPostGeo, poleMat);
+          post.position.set(sPos.x, 1.4, sPos.z);
+          scene.add(post);
+
+          const board = new THREE.Mesh(signBoardGeo, signBoardMat);
+          board.position.set(sPos.x, 2.7, sPos.z);
+          board.rotation.y = yaw + Math.PI / 2;
+          scene.add(board);
+        }
+      }
+
+      // Rampas de salto nas retas principais
+      addRampAt(0.14, 0, 7.5, 13, 2.5);   // Reta principal
+      addRampAt(0.56, -3.5, 7, 12, 2.3);  // Após chicane
+      addRampAt(0.68, 3.5, 7.5, 14, 2.8); // Grande reta oposta
+
+      // Arco de Largada/Chegada em (0, 0, 120)
+      const archGroup = new THREE.Group();
+      const pillarGeo = new THREE.BoxGeometry(1.2, 8.5, 1.2);
+      const pillarMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3, metalness: 0.5 });
+      const p1 = new THREE.Mesh(pillarGeo, pillarMat);
+      p1.position.set(0, 4.25, -(TRACK_HALF + 1.2));
+      p1.castShadow = true;
+      const p2 = new THREE.Mesh(pillarGeo, pillarMat);
+      p2.position.set(0, 4.25, TRACK_HALF + 1.2);
+      p2.castShadow = true;
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, TRACK_WIDTH + 3.8), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 }));
+      topBar.position.set(0, 8.6, 0);
+      topBar.castShadow = true;
+      archGroup.add(p1, p2, topBar);
+      archGroup.position.set(0, 0, 120);
+      scene.add(archGroup);
+
+      // Arquibancada próxima à largada
+      const standGroup = new THREE.Group();
+      const standMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 });
+      for (let s = 0; s < 3; s++) {
+        const step = new THREE.Mesh(new THREE.BoxGeometry(56, 2 + s * 1.4, 4), standMat);
+        step.position.set(0, (2 + s * 1.4) / 2, s * 4.2);
+        step.castShadow = true;
+        step.receiveShadow = true;
+        standGroup.add(step);
+      }
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(58, 0.6, 14), roofMat);
+      roof.position.set(0, 10.5, 4.2);
+      roof.castShadow = true;
+      standGroup.add(roof);
+      standGroup.position.set(0, 0, 120 + TRACK_HALF + 8);
+      scene.add(standGroup);
+
+      // Cactos e rochas do deserto fora da pista (sem prédios)
+      const rockMat = new THREE.MeshStandardMaterial({ color: 0xa1623d, roughness: 0.92, flatShading: true });
+      for (let i = 0; i < 42; i++) {
+        const t = i / 42;
+        const pt = trackCurve.getPointAt(t);
+        const tangent = trackCurve.getTangentAt(t).normalize();
+        const right = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+        const side = i % 2 === 0 ? 1 : -1;
+        const dist = TRACK_HALF + 16 + (i % 4) * 14;
+        const x = pt.x + right.x * side * dist;
+        const z = pt.z + right.z * side * dist;
+
+        if (i % 3 === 0) {
+          const rSize = 2.4 + (i % 4) * 1.4;
+          const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rSize, 0), rockMat);
+          rock.position.set(x, rSize * 0.45, z);
+          rock.scale.set(1.3, 0.7 + (i % 3) * 0.25, 1.1);
+          rock.rotation.set(0, i * 0.7, 0);
+          rock.castShadow = true;
+          rock.receiveShadow = true;
+          scene.add(rock);
+        } else {
+          const cactus = createCactusMesh();
+          cactus.position.set(x, 0, z);
+          cactus.rotation.y = i * 1.1;
+          const s = 0.8 + (i % 3) * 0.25;
+          cactus.scale.setScalar(s);
+          scene.add(cactus);
+        }
+      }
+
+      spawnCollectibleTires();
+      spawnCollectibleCans();
+      spawnGiantDynamites();
+      spawnShieldOrbs();
+    }
+
+    function spawnCollectibleTires() {
+      // Remove pneus anteriores, se houver
+      collectibleTires.forEach((item) => scene.remove(item.mesh));
+      collectibleTires = [];
+
+      const tireGeo = new THREE.TorusGeometry(0.95, 0.34, 12, 24);
+      const tireMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.85, metalness: 0.1 });
+      const rimGeo = new THREE.TorusGeometry(0.58, 0.12, 8, 18);
+      const rimMat = new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        emissive: 0xb45309,
+        emissiveIntensity: 0.55,
+        metalness: 0.75,
+        roughness: 0.25
+      });
+
+      const tireCount = 20;
+      for (let i = 0; i < tireCount; i++) {
+        const t = (i + 0.5) / tireCount;
+        const pt = trackCurve.getPointAt(t);
+        const tangent = trackCurve.getTangentAt(t).normalize();
+        const right = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+        const lateral = ((i % 3) - 1) * 4.6;
+        const pos = pt.clone().addScaledVector(right, lateral);
+        const groundY = getGroundHeightAt(pos.x, pos.z);
+
+        const group = new THREE.Group();
+        const tire = new THREE.Mesh(tireGeo, tireMat);
+        tire.castShadow = true;
+        const rim = new THREE.Mesh(rimGeo, rimMat);
+        group.add(tire, rim);
+        group.position.set(pos.x, groundY + 1.35, pos.z);
+        group.rotation.y = Math.atan2(tangent.x, tangent.z);
+        scene.add(group);
+
+        collectibleTires.push({
+          mesh: group,
+          x: pos.x,
+          z: pos.z,
+          baseY: groundY + 1.35,
+          phase: i * 0.65,
+          collected: false
+        });
+      }
+
+      state.tiresCollected = 0;
+      state.tiresTotal = collectibleTires.length;
+      if (hudTires) hudTires.textContent = `0/${state.tiresTotal}`;
+    }
+
+    function spawnCollectibleCans() {
+      // Remove latas anteriores, se houver
+      collectibleCans.forEach((item) => scene.remove(item.mesh));
+      collectibleCans = [];
+
+      const canGeo = new THREE.CylinderGeometry(0.42, 0.42, 1.15, 16);
+      const canMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0369a1,
+        emissiveIntensity: 0.45,
+        metalness: 0.85,
+        roughness: 0.22
+      });
+      const bandGeo = new THREE.CylinderGeometry(0.44, 0.44, 0.28, 16);
+      const bandMat = new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        metalness: 0.5,
+        roughness: 0.3
+      });
+
+      const canCount = 16;
+      for (let i = 0; i < canCount; i++) {
+        const t = (i + 0.25) / canCount;
+        const pt = trackCurve.getPointAt(t % 1);
+        const tangent = trackCurve.getTangentAt(t % 1).normalize();
+        const right = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+        const lateral = ((i % 2 === 0 ? 1 : -1) * 5.6);
+        const pos = pt.clone().addScaledVector(right, lateral);
+        const groundY = getGroundHeightAt(pos.x, pos.z);
+
+        const group = new THREE.Group();
+        const body = new THREE.Mesh(canGeo, canMat);
+        body.castShadow = true;
+        const band = new THREE.Mesh(bandGeo, bandMat);
+        group.add(body, band);
+        group.position.set(pos.x, groundY + 1.15, pos.z);
+        group.rotation.z = 0.28;
+        scene.add(group);
+
+        collectibleCans.push({
+          mesh: group,
+          x: pos.x,
+          z: pos.z,
+          baseY: groundY + 1.15,
+          phase: i * 0.8,
+          collected: false
+        });
+      }
+
+      state.cansCollected = 0;
+      state.cansTotal = collectibleCans.length;
+      if (hudCans) hudCans.textContent = `0/${state.cansTotal}`;
+    }
+
+    function spawnGiantDynamites() {
+      giantDynamites.forEach((item) => scene.remove(item.mesh));
+      giantDynamites = [];
+
+      const stickGeo = new THREE.CylinderGeometry(0.62, 0.62, 3.6, 16);
+      const stickMat = new THREE.MeshStandardMaterial({
+        color: 0xdc2626,
+        emissive: 0x7f1d1d,
+        emissiveIntensity: 0.35,
+        roughness: 0.45,
+        metalness: 0.15
+      });
+      const bandGeo = new THREE.CylinderGeometry(0.66, 0.66, 0.42, 16);
+      const bandMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.6 });
+      const fuseGeo = new THREE.CylinderGeometry(0.08, 0.1, 1.1, 8);
+      const fuseMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.9 });
+      const sparkGeo = new THREE.SphereGeometry(0.28, 10, 10);
+      const sparkMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+
+      const tPositions = [0.09, 0.22, 0.35, 0.48, 0.62, 0.76, 0.88, 0.95];
+      tPositions.forEach((t, i) => {
+        const pt = trackCurve.getPointAt(t);
+        const tangent = trackCurve.getTangentAt(t).normalize();
+        const right = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+        const lateral = (i % 2 === 0 ? 1 : -1) * 4.2;
+        const pos = pt.clone().addScaledVector(right, lateral);
+        const groundY = getGroundHeightAt(pos.x, pos.z);
+
+        const group = new THREE.Group();
+        const stick = new THREE.Mesh(stickGeo, stickMat);
+        stick.rotation.z = Math.PI / 2;
+        stick.castShadow = true;
+
+        const band1 = new THREE.Mesh(bandGeo, bandMat);
+        band1.position.x = -1.0;
+        band1.rotation.z = Math.PI / 2;
+
+        const band2 = new THREE.Mesh(bandGeo, bandMat);
+        band2.position.x = 1.0;
+        band2.rotation.z = Math.PI / 2;
+
+        const fuse = new THREE.Mesh(fuseGeo, fuseMat);
+        fuse.position.set(2.1, 0.35, 0);
+        fuse.rotation.z = -0.65;
+
+        const spark = new THREE.Mesh(sparkGeo, sparkMat);
+        spark.position.set(2.55, 0.85, 0);
+
+        group.add(stick, band1, band2, fuse, spark);
+        group.position.set(pos.x, groundY + 1.0, pos.z);
+        group.rotation.y = Math.atan2(tangent.x, tangent.z) + Math.PI / 2;
+        scene.add(group);
+
+        giantDynamites.push({
+          mesh: group,
+          spark,
+          x: pos.x,
+          z: pos.z,
+          baseY: groundY + 1.0,
+          phase: i * 0.9,
+          exploded: false,
+          respawnTimer: 0
+        });
+      });
+    }
+
+    function spawnShieldOrbs() {
+      shieldOrbs.forEach((item) => scene.remove(item.mesh));
+      shieldOrbs = [];
+
+      const orbGeo = new THREE.SphereGeometry(0.95, 20, 16);
+      const orbMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.9,
+        roughness: 0.15,
+        metalness: 0.35,
+        transparent: true,
+        opacity: 0.92
+      });
+      const ringGeo = new THREE.TorusGeometry(1.32, 0.08, 10, 28);
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0xbae6fd });
+
+      const tPositions = [0.18, 0.44, 0.72, 0.92];
+      tPositions.forEach((t, i) => {
+        const pt = trackCurve.getPointAt(t);
+        const tangent = trackCurve.getTangentAt(t).normalize();
+        const right = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+        const lateral = (i % 2 === 0 ? -1 : 1) * 3.8;
+        const pos = pt.clone().addScaledVector(right, lateral);
+        const groundY = getGroundHeightAt(pos.x, pos.z);
+
+        const group = new THREE.Group();
+        const orb = new THREE.Mesh(orbGeo, orbMat);
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = Math.PI / 2.4;
+        group.add(orb, ring);
+        group.position.set(pos.x, groundY + 1.5, pos.z);
+        scene.add(group);
+
+        shieldOrbs.push({
+          mesh: group,
+          ring,
+          x: pos.x,
+          z: pos.z,
+          baseY: groundY + 1.5,
+          phase: i * 1.1,
+          collected: false,
+          respawnTimer: 0
+        });
+      });
+    }
+
+    function spawnScorePopup(worldX, worldY, worldZ, text = '+100 PTS') {
+      const vec = new THREE.Vector3(worldX, worldY + 1.2, worldZ);
+      vec.project(camera);
+      const sx = (vec.x * 0.5 + 0.5) * window.innerWidth;
+      const sy = (-vec.y * 0.5 + 0.5) * window.innerHeight;
+
+      const el = document.createElement('div');
+      el.className = 'score-popup';
+      el.textContent = text;
+      el.style.left = `${Math.max(48, Math.min(window.innerWidth - 48, sx))}px`;
+      el.style.top = `${Math.max(64, Math.min(window.innerHeight - 64, sy))}px`;
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 980);
+    }
+
+    function triggerHudPop(el) {
+      if (!el) return;
+      el.classList.remove('hud-pop');
+      void el.offsetWidth; // força reflow para reiniciar a animação
+      el.classList.add('hud-pop');
+    }
+
+    function updateCollectibleTires(dt, elapsed) {
+      for (let i = 0; i < collectibleTires.length; i++) {
+        const item = collectibleTires[i];
+        if (item.collected) continue;
+
+        // Animação de rotação e leve flutuação
+        item.mesh.rotation.y += 2.2 * dt;
+        item.mesh.position.y = item.baseY + Math.sin(elapsed * 3.0 + item.phase) * 0.22;
+
+        // Colisão simples com o carro
+        const dx = state.position.x - item.x;
+        const dz = state.position.z - item.z;
+        const dy = Math.abs((state.position.y + 1.0) - item.mesh.position.y);
+        if (dx * dx + dz * dz < 11.5 && dy < 3.2) {
+          item.collected = true;
+          item.mesh.visible = false;
+          state.tiresCollected++;
+          state.score += 100;
+          if (hudTires) {
+            hudTires.textContent = `${state.tiresCollected}/${state.tiresTotal}`;
+            triggerHudPop(hudTires);
+          }
+          if (hudScore) {
+            hudScore.textContent = state.score;
+            triggerHudPop(hudScore);
+          }
+          spawnDustBurst(item.x, item.mesh.position.y - 0.5, item.z, 12, 1.3, 0xfacc15);
+          spawnScorePopup(item.x, item.mesh.position.y, item.z, '+100 PTS');
+
+          if (state.tiresCollected >= state.tiresTotal) {
+            state.score += 500;
+            if (hudScore) {
+              hudScore.textContent = state.score;
+              triggerHudPop(hudScore);
+            }
+            spawnScorePopup(state.position.x, state.position.y + 2.2, state.position.z, 'BÔNUS +500!');
+            setStatus('Parabéns! Todos os pneus foram coletados! Bônus +500 PTS.', 'success');
+            setTimeout(() => spawnCollectibleTires(), 1400);
+          }
+        }
+      }
+    }
+
+    function updateCollectibleCans(dt, elapsed) {
+      for (let i = 0; i < collectibleCans.length; i++) {
+        const item = collectibleCans[i];
+        if (item.collected) continue;
+
+        item.mesh.rotation.y += 2.8 * dt;
+        item.mesh.position.y = item.baseY + Math.sin(elapsed * 3.6 + item.phase) * 0.24;
+
+        const dx = state.position.x - item.x;
+        const dz = state.position.z - item.z;
+        const dy = Math.abs((state.position.y + 1.0) - item.mesh.position.y);
+        if (dx * dx + dz * dz < 11.0 && dy < 3.2) {
+          item.collected = true;
+          item.mesh.visible = false;
+          state.cansCollected++;
+          state.score += 50;
+          if (hudCans) {
+            hudCans.textContent = `${state.cansCollected}/${state.cansTotal}`;
+            triggerHudPop(hudCans);
+          }
+          if (hudScore) {
+            hudScore.textContent = state.score;
+            triggerHudPop(hudScore);
+          }
+          spawnDustBurst(item.x, item.mesh.position.y - 0.4, item.z, 10, 1.1, 0x38bdf8);
+          spawnScorePopup(item.x, item.mesh.position.y, item.z, '+50 PTS');
+
+          if (state.cansCollected >= state.cansTotal) {
+            state.score += 250;
+            if (hudScore) {
+              hudScore.textContent = state.score;
+              triggerHudPop(hudScore);
+            }
+            spawnScorePopup(state.position.x, state.position.y + 2.5, state.position.z, 'LATAS +250!');
+            setStatus('Todas as latas coletadas! Bônus +250 PTS.', 'success');
+            setTimeout(() => spawnCollectibleCans(), 1400);
+          }
+        }
+      }
+    }
+
+    function triggerDamageFlash() {
+      if (!damageFlash) return;
+      damageFlash.classList.remove('active');
+      void damageFlash.offsetWidth;
+      damageFlash.classList.add('active');
+    }
+
+    function updateGiantDynamites(dt, elapsed) {
+      if (state.invulnTimer > 0) {
+        state.invulnTimer = Math.max(0, state.invulnTimer - dt);
+      }
+      if (state.shieldTimer > 0) {
+        state.shieldTimer = Math.max(0, state.shieldTimer - dt);
+      }
+      if (shieldMesh) {
+        const active = state.shieldTimer > 0;
+        shieldMesh.visible = active;
+        if (active) {
+          shieldMesh.rotation.y += 1.6 * dt;
+          shieldMesh.rotation.x = Math.sin(elapsed * 2.2) * 0.18;
+          const pulse = 1 + Math.sin(elapsed * 9) * 0.04;
+          shieldMesh.scale.setScalar(pulse);
+          shieldMesh.material.opacity = state.shieldTimer < 2.5
+            ? 0.22 + Math.abs(Math.sin(elapsed * 16)) * 0.28
+            : 0.34;
+        }
+      }
+      if (hudShield) {
+        if (state.shieldTimer > 0) {
+          hudShield.textContent = `${state.shieldTimer.toFixed(1)}s`;
+          hudShield.className = 'text-sky-300 font-black';
+        } else {
+          hudShield.textContent = 'OFF';
+          hudShield.className = 'text-slate-500';
+        }
+      }
+
+      for (let i = 0; i < giantDynamites.length; i++) {
+        const item = giantDynamites[i];
+
+        if (item.exploded) {
+          item.respawnTimer -= dt;
+          if (item.respawnTimer <= 0) {
+            item.exploded = false;
+            item.mesh.visible = true;
+          }
+          continue;
+        }
+
+        // Pulso do pavio e leve vibração de alerta
+        const pulse = 0.85 + Math.sin(elapsed * 14 + item.phase) * 0.45;
+        item.spark.scale.setScalar(pulse);
+        item.mesh.position.y = item.baseY + Math.sin(elapsed * 4.5 + item.phase) * 0.14;
+
+        // Colisão com o carro
+        const dx = state.position.x - item.x;
+        const dz = state.position.z - item.z;
+        const dy = Math.abs((state.position.y + 1.0) - item.mesh.position.y);
+        if (dx * dx + dz * dz < 14.5 && dy < 3.4 && state.invulnTimer <= 0) {
+          item.exploded = true;
+          item.mesh.visible = false;
+          item.respawnTimer = 14;
+
+          if (state.shieldTimer > 0) {
+            state.invulnTimer = 0.45;
+            state.score += 150;
+            if (hudScore) {
+              hudScore.textContent = state.score;
+              triggerHudPop(hudScore);
+            }
+            spawnDustBurst(item.x, item.mesh.position.y, item.z, 18, 2.2, 0x38bdf8);
+            spawnScorePopup(state.position.x, state.position.y + 2.2, state.position.z, 'BLOQUEADO +150!');
+            setStatus('Campo de força bloqueou a dinamite! +150 PTS.', 'success');
+            continue;
+          }
+
+          const dmg = 25;
+          state.hp = Math.max(0, state.hp - dmg);
+          state.invulnTimer = 0.75;
+          state.velocityY = Math.max(state.velocityY, 9.5);
+          state.isGrounded = false;
+          state.speed *= -0.45;
+
+          if (hudHp) {
+            hudHp.textContent = state.hp;
+            hudHp.className = state.hp <= 30 ? 'text-rose-500 font-black' : 'text-rose-400';
+            triggerHudPop(hudHp);
+          }
+
+          triggerDamageFlash();
+          spawnDustBurst(item.x, item.mesh.position.y, item.z, 22, 2.8, 0xf97316);
+          spawnDustBurst(item.x, item.mesh.position.y + 0.6, item.z, 12, 2.2, 0x334155);
+          spawnScorePopup(state.position.x, state.position.y + 2.2, state.position.z, `-${dmg} HP!`);
+
+          if (state.hp <= 0) {
+            setStatus('Carro destruído pela dinamite! Reiniciando na largada...', 'error');
+            setTimeout(() => resetCarPosition(), 1200);
+          } else {
+            setStatus(`BOOM! Dinamite gigante causou -${dmg} HP!`, 'error');
+          }
+        }
+      }
+    }
+
+    function updateShieldOrbs(dt, elapsed) {
+      for (let i = 0; i < shieldOrbs.length; i++) {
+        const item = shieldOrbs[i];
+        if (item.collected) {
+          item.respawnTimer -= dt;
+          if (item.respawnTimer <= 0) {
+            item.collected = false;
+            item.mesh.visible = true;
+          }
+          continue;
+        }
+
+        item.mesh.rotation.y += 2.0 * dt;
+        item.ring.rotation.z += 2.6 * dt;
+        item.mesh.position.y = item.baseY + Math.sin(elapsed * 3.2 + item.phase) * 0.28;
+
+        const dx = state.position.x - item.x;
+        const dz = state.position.z - item.z;
+        const dy = Math.abs((state.position.y + 1.0) - item.mesh.position.y);
+        if (dx * dx + dz * dz < 12.5 && dy < 3.4) {
+          item.collected = true;
+          item.mesh.visible = false;
+          item.respawnTimer = 18;
+
+          state.shieldTimer = state.shieldDuration;
+          state.score += 120;
+          if (hudScore) {
+            hudScore.textContent = state.score;
+            triggerHudPop(hudScore);
+          }
+          if (hudShield) {
+            hudShield.textContent = `${state.shieldTimer.toFixed(1)}s`;
+            triggerHudPop(hudShield);
+          }
+          spawnDustBurst(item.x, item.mesh.position.y, item.z, 18, 2.2, 0x38bdf8);
+          spawnScorePopup(state.position.x, item.mesh.position.y + 2.0, item.z, 'ESCUDO 10S!');
+          setStatus('Campo de força ativado! Invulnerável por 10 segundos.', 'success');
+        }
+      }
+    }
+
+    buildWorld();
+
+    // Desenho do Minimapa em tempo real
+    function drawMinimap() {
+      if (!minimapCtx || trackPoints2D.length === 0) return;
+      const w = minimapCanvas.width;
+      const h = minimapCanvas.height;
+      minimapCtx.clearRect(0, 0, w, h);
+
+      const scaleX = (w - 22) / 620;
+      const scaleZ = (h - 22) / 300;
+      const scale = Math.min(scaleX, scaleZ);
+      const offsetX = w / 2;
+      const offsetY = h / 2;
+
+      const toX = (x) => offsetX + x * scale;
+      const toY = (z) => offsetY + z * scale;
+
+      // Traçado
+      minimapCtx.beginPath();
+      for (let i = 0; i < trackPoints2D.length; i++) {
+        const p = trackPoints2D[i];
+        if (i === 0) minimapCtx.moveTo(toX(p.x), toY(p.z));
+        else minimapCtx.lineTo(toX(p.x), toY(p.z));
+      }
+      minimapCtx.closePath();
+      minimapCtx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+      minimapCtx.lineWidth = 5;
+      minimapCtx.stroke();
+
+      // Linha de largada
+      minimapCtx.fillStyle = '#f59e0b';
+      minimapCtx.fillRect(toX(0) - 2, toY(120) - 4, 4, 8);
+
+      // Posição do carro e progresso aproximado
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      for (let i = 0; i < trackPoints2D.length; i++) {
+        const p = trackPoints2D[i];
+        const d2 = (state.position.x - p.x) ** 2 + (state.position.z - p.z) ** 2;
+        if (d2 < bestDist) {
+          bestDist = d2;
+          bestIdx = i;
+        }
+      }
+      if (hudLapProgress) {
+        hudLapProgress.textContent = Math.round((bestIdx / trackPoints2D.length) * 100) + '%';
+      }
+
+      minimapCtx.beginPath();
+      minimapCtx.arc(toX(state.position.x), toY(state.position.z), 4, 0, Math.PI * 2);
+      minimapCtx.fillStyle = '#38bdf8';
+      minimapCtx.fill();
+      minimapCtx.lineWidth = 1.5;
+      minimapCtx.strokeStyle = '#ffffff';
+      minimapCtx.stroke();
+    }
+
+    // =========================================================================
+    // GRUPOS DO CARRO (Hierarquia para física + inclinação + modelo)
+    // =========================================================================
+    const carRoot = new THREE.Group();      // Posição e rotação Y no mundo
+    const carBodyTilt = new THREE.Group();  // Inclinação (roll/pitch) da carroceria
+    const modelContainer = new THREE.Group(); // Recebe o FBX ou o carro demo
+
+    carBodyTilt.add(modelContainer);
+    carRoot.add(carBodyTilt);
+    scene.add(carRoot);
+
+    // Campo de força azul de invulnerabilidade
+    const shieldMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(3.35, 28, 20),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.34,
+        wireframe: false
+      })
+    );
+    shieldMesh.position.y = 1.1;
+    shieldMesh.visible = false;
+    carRoot.add(shieldMesh);
+
+    // =========================================================================
+    // PARTÍCULAS DE POEIRA (DECOLAGEM E ATERRISSAGEM)
+    // =========================================================================
+    const dustParticles = [];
+    const dustGeo = new THREE.SphereGeometry(0.22, 8, 8);
+    const dustMatBase = new THREE.MeshBasicMaterial({
+      color: 0xcbd5e1,
+      transparent: true,
+      opacity: 0.65
+    });
+
+    function spawnDustBurst(x, y, z, count = 10, spread = 1.6, colorHex = 0xcbd5e1) {
+      for (let i = 0; i < count; i++) {
+        const mat = dustMatBase.clone();
+        mat.color.setHex(colorHex);
+        const mesh = new THREE.Mesh(dustGeo, mat);
+        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+        const speed = 1.5 + Math.random() * 2.8;
+        mesh.position.set(
+          x + Math.cos(angle) * (Math.random() * spread),
+          y + 0.15,
+          z + Math.sin(angle) * (Math.random() * spread)
+        );
+        scene.add(mesh);
+        dustParticles.push({
+          mesh,
+          vx: Math.cos(angle) * speed,
+          vy: 1.2 + Math.random() * 2.2,
+          vz: Math.sin(angle) * speed,
+          life: 0,
+          maxLife: 0.42 + Math.random() * 0.25
+        });
+      }
+    }
+
+    function updateDustParticles(dt) {
+      for (let i = dustParticles.length - 1; i >= 0; i--) {
+        const p = dustParticles[i];
+        p.life += dt;
+        const progress = p.life / p.maxLife;
+        if (progress >= 1) {
+          scene.remove(p.mesh);
+          p.mesh.material.dispose();
+          dustParticles.splice(i, 1);
+          continue;
+        }
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y += p.vy * dt;
+        p.mesh.position.z += p.vz * dt;
+        p.vy -= 3.5 * dt;
+        const scale = 1 + progress * 1.6;
+        p.mesh.scale.setScalar(scale);
+        p.mesh.material.opacity = (1 - progress) * 0.55;
+      }
+    }
+
+    function triggerJump() {
+      if (state.isGrounded || state.coyoteTime > 0) {
+        state.velocityY = state.jumpForce;
+        state.isGrounded = false;
+        state.coyoteTime = 0;
+        spawnDustBurst(state.position.x, state.groundY, state.position.z, 10, 1.4);
+      }
+    }
+
+    // Rodas animadas do carro demo
+    let demoWheels = [];
+
+    function createDemoCar() {
+      clearCurrentModel();
+      demoWheels = [];
+
+      const car = new THREE.Group();
+
+      // Chassi esportivo
+      const chassisMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        roughness: state.roughness,
+        metalness: 0.65
+      });
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.55, 4.4), chassisMat);
+      chassis.position.y = 0.62;
+      chassis.castShadow = true;
+      chassis.receiveShadow = true;
+      car.add(chassis);
+
+      // Cabine
+      const cabinMat = new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        roughness: 0.15,
+        metalness: 0.85
+      });
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.52, 2.2), cabinMat);
+      cabin.position.set(0, 1.1, -0.25);
+      cabin.castShadow = true;
+      car.add(cabin);
+
+      // Aerofólio traseiro
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.08, 0.45), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+      wing.position.set(0, 1.22, -2.0);
+      wing.castShadow = true;
+      car.add(wing);
+
+      // Faróis dianteiros (+Z é a frente padrão)
+      const headlightMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.16, 0.1), headlightMat);
+      hlL.position.set(-0.62, 0.68, 2.21);
+      const hlR = hlL.clone();
+      hlR.position.x = 0.62;
+      car.add(hlL, hlR);
+
+      // Lanternas traseiras
+      const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+      const tlL = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 0.1), tailMat);
+      tlL.position.set(-0.62, 0.68, -2.21);
+      const tlR = tlL.clone();
+      tlR.position.x = 0.62;
+      car.add(tlL, tlR);
+
+      // Rodas
+      const wheelGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.34, 24);
+      wheelGeo.rotateZ(Math.PI / 2);
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.9 });
+      const rimGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.36, 12);
+      rimGeo.rotateZ(Math.PI / 2);
+      const rimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8, roughness: 0.2 });
+
+      const wheelPositions = [
+        [-1.02, 0.4, 1.35],
+        [1.02, 0.4, 1.35],
+        [-1.02, 0.4, -1.35],
+        [1.02, 0.4, -1.35]
+      ];
+      wheelPositions.forEach(([x, y, z]) => {
+        const wGroup = new THREE.Group();
+        const tire = new THREE.Mesh(wheelGeo, wheelMat);
+        tire.castShadow = true;
+        const rim = new THREE.Mesh(rimGeo, rimMat);
+        wGroup.add(tire, rim);
+        wGroup.position.set(x, y, z);
+        car.add(wGroup);
+        demoWheels.push(wGroup);
+      });
+
+      state.fbxObject = car;
+      state.isDemoCar = true;
+      state.fbxBaseScale = 1;
+      state.fbxBaseOffsetY = 0;
+
+      modelContainer.add(car);
+      if (state.texture) {
+        applyMaterialAndTexture();
+      }
+      applyTransforms();
+      setStatus('Carro Padrão (Demo) pronto. Use WASD ou Setas para dirigir!', 'success');
+    }
+
+    function clearCurrentModel() {
+      while (modelContainer.children.length > 0) {
+        modelContainer.remove(modelContainer.children[0]);
+      }
+      state.fbxObject = null;
+      demoWheels = [];
+    }
+
+    // =========================================================================
+    // CARREGAMENTO DO FBX & TEXTURA SEPARADA
+    // =========================================================================
+    const fbxLoader = new FBXLoader();
+    const texLoader = new THREE.TextureLoader();
+
+    function applyMaterialAndTexture() {
+      if (!state.fbxObject) return;
+
+      if (state.texture) {
+        state.texture.flipY = state.flipY;
+        if ('SRGBColorSpace' in THREE) {
+          state.texture.colorSpace = THREE.SRGBColorSpace;
+        }
+        state.texture.needsUpdate = true;
+      }
+
+      state.fbxObject.traverse((child) => {
+        if (child.isMesh) {
+          child.castShadow = true;
+          child.receiveShadow = true;
+
+          // Só substitui o material do carro demo se o usuário subiu uma textura
+          if (state.isDemoCar && !state.texture) return;
+
+          if (state.matType === 'basic') {
+            child.material = new THREE.MeshBasicMaterial({
+              map: state.texture || null,
+              color: 0xffffff
+            });
+          } else {
+            child.material = new THREE.MeshStandardMaterial({
+              map: state.texture || null,
+              color: 0xffffff,
+              roughness: state.roughness,
+              metalness: state.metalness
+            });
+          }
+          child.material.needsUpdate = true;
+        }
+      });
+    }
+
+    function normalizeFBXModel(object) {
+      // Calcula o Box3 original para normalizar escala e apoiar no chão
+      object.position.set(0, 0, 0);
+      object.rotation.set(0, 0, 0);
+      object.scale.set(1, 1, 1);
+      object.updateMatrixWorld(true);
+
+      const box = new THREE.Box3().setFromObject(object);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      const maxDim = Math.max(size.x, size.y, size.z);
+      const targetLength = 4.6; // Comprimento ideal em metros na pista
+      const autoScale = maxDim > 0 ? targetLength / maxDim : 1;
+
+      state.fbxBaseScale = autoScale;
+      state.fbxBaseSize.copy(size);
+
+      // Centraliza X e Z e coloca a base em Y = 0
+      object.scale.setScalar(autoScale);
+      object.updateMatrixWorld(true);
+      const scaledBox = new THREE.Box3().setFromObject(object);
+      const scaledCenter = new THREE.Vector3();
+      scaledBox.getCenter(scaledCenter);
+
+      object.position.x = -scaledCenter.x;
+      object.position.z = -scaledCenter.z;
+      object.position.y = -scaledBox.min.y;
+      state.fbxBaseOffsetY = object.position.y;
+    }
+
+    function applyTransforms() {
+      if (!state.fbxObject) return;
+      modelContainer.scale.setScalar(state.userScale);
+      modelContainer.rotation.y = THREE.MathUtils.degToRad(state.userRotDeg);
+      modelContainer.position.y = state.userOffsetY;
+    }
+
+    function loadFBXFile(file) {
+      if (!file) return;
+      if (!file.name.toLowerCase().endsWith('.fbx')) {
+        setStatus('Erro: selecione um arquivo válido com extensão .fbx.', 'error');
+        return;
+      }
+
+      document.getElementById('fbx-filename').textContent = file.name;
+      setStatus(`Carregando modelo "${file.name}"...`, 'loading');
+
+      if (state.fbxObjectUrl) {
+        URL.revokeObjectURL(state.fbxObjectUrl);
+      }
+      const url = URL.createObjectURL(file);
+      state.fbxObjectUrl = url;
+
+      fbxLoader.load(
+        url,
+        (object) => {
+          clearCurrentModel();
+          state.isDemoCar = false;
+          state.fbxObject = object;
+          normalizeFBXModel(object);
+          modelContainer.add(object);
+          applyMaterialAndTexture();
+          applyTransforms();
+          resetCarPosition();
+          setStatus(`Modelo "${file.name}" carregado com sucesso!`, 'success');
+        },
+        undefined,
+        (err) => {
+          console.error('Erro ao carregar FBX:', err);
+          setStatus('Falha ao ler o arquivo .fbx. Verifique se ele não está corrompido.', 'error');
+        }
+      );
+    }
+
+    function loadTextureFile(file) {
+      if (!file) return;
+      document.getElementById('tex-filename').textContent = file.name;
+      setStatus(`Aplicando textura "${file.name}"...`, 'loading');
+
+      if (state.textureObjectUrl) {
+        URL.revokeObjectURL(state.textureObjectUrl);
+      }
+      const url = URL.createObjectURL(file);
+      state.textureObjectUrl = url;
+
+      texLoader.load(
+        url,
+        (texture) => {
+          state.texture = texture;
+          applyMaterialAndTexture();
+          setStatus(`Textura "${file.name}" aplicada em tempo real!`, 'success');
+        },
+        undefined,
+        (err) => {
+          console.error('Erro ao carregar textura:', err);
+          setStatus('Falha ao carregar a imagem de textura.', 'error');
+        }
+      );
+    }
+
+    // =========================================================================
+    // CONTROLES DE TECLADO, TOQUE E UI
+    // =========================================================================
+    function updateKeyBadge(id, active) {
+      const el = document.getElementById(id);
+      if (el) el.classList.toggle('active', active);
+    }
+
+    function handleKey(e, isDown) {
+      const code = e.code;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
+        e.preventDefault();
+      }
+
+      if (code === 'KeyW' || code === 'ArrowUp') {
+        state.keys.forward = isDown;
+        updateKeyBadge('key-w', isDown);
+      } else if (code === 'KeyS' || code === 'ArrowDown') {
+        state.keys.backward = isDown;
+        updateKeyBadge('key-s', isDown);
+      } else if (code === 'KeyA' || code === 'ArrowLeft') {
+        state.keys.left = isDown;
+        updateKeyBadge('key-a', isDown);
+      } else if (code === 'KeyD' || code === 'ArrowRight') {
+        state.keys.right = isDown;
+        updateKeyBadge('key-d', isDown);
+      } else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyE') {
+        state.keys.handbrake = isDown;
+        updateKeyBadge('key-shift', isDown);
+      } else if (code === 'Space' || code === 'KeyJ') {
+        state.keys.jump = isDown;
+        updateKeyBadge('key-space', isDown);
+        if (isDown) triggerJump();
+      } else if (isDown && code === 'KeyR') {
+        resetCarPosition();
+        updateKeyBadge('key-r', true);
+        setTimeout(() => updateKeyBadge('key-r', false), 180);
+      } else if (isDown && code === 'KeyC') {
+        toggleCameraMode();
+        updateKeyBadge('key-c', true);
+        setTimeout(() => updateKeyBadge('key-c', false), 180);
+      }
+    }
+
+    window.addEventListener('keydown', (e) => handleKey(e, true));
+    window.addEventListener('keyup', (e) => handleKey(e, false));
+
+    // Controles touch mobile
+    const bindTouch = (id, keyProp) => {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      btn.addEventListener('touchstart', (e) => { e.preventDefault(); state.keys[keyProp] = true; });
+      btn.addEventListener('touchend', (e) => { e.preventDefault(); state.keys[keyProp] = false; });
+      btn.addEventListener('mousedown', () => state.keys[keyProp] = true);
+      btn.addEventListener('mouseup', () => state.keys[keyProp] = false);
+      btn.addEventListener('mouseleave', () => state.keys[keyProp] = false);
+    };
+    bindTouch('touch-up', 'forward');
+    bindTouch('touch-down', 'backward');
+    bindTouch('touch-left', 'left');
+    bindTouch('touch-right', 'right');
+
+    const touchJumpBtn = document.getElementById('touch-jump');
+    if (touchJumpBtn) {
+      touchJumpBtn.addEventListener('touchstart', (e) => { e.preventDefault(); triggerJump(); });
+      touchJumpBtn.addEventListener('mousedown', () => triggerJump());
+    }
+
+    // UI Listeners
+    let panelOpen = true;
+    function togglePanel(forceState) {
+      panelOpen = typeof forceState === 'boolean' ? forceState : !panelOpen;
+      sidePanel.style.transform = panelOpen ? 'translateX(0)' : 'translateX(calc(-100% - 2rem))';
+    }
+    document.getElementById('btn-toggle-panel').addEventListener('click', () => togglePanel());
+    document.getElementById('btn-close-panel').addEventListener('click', () => togglePanel(false));
+
+    function resetCarPosition() {
+      state.position.set(0, 0, 120);
+      state.heading = Math.PI / 2;
+      state.speed = 0;
+      state.groundY = 0;
+      state.velocityY = 0;
+      state.isGrounded = true;
+      state.coyoteTime = 0;
+      state.landingCompression = 0;
+      state.bodyRoll = 0;
+      state.bodyPitch = 0;
+      state.score = 0;
+      if (hudScore) hudScore.textContent = '0';
+      state.hp = state.maxHp;
+      state.invulnTimer = 0;
+      state.shieldTimer = 0;
+      if (shieldMesh) shieldMesh.visible = false;
+      if (hudHp) {
+        hudHp.textContent = String(state.hp);
+        hudHp.className = 'text-rose-400';
+      }
+      if (hudShield) {
+        hudShield.textContent = 'OFF';
+        hudShield.className = 'text-slate-500';
+      }
+      carBodyTilt.position.y = 0;
+      if (trackCurve) {
+        spawnCollectibleTires();
+        spawnCollectibleCans();
+        spawnGiantDynamites();
+        spawnShieldOrbs();
+      }
+    }
+
+    function toggleCameraMode() {
+      state.camMode = (state.camMode + 1) % state.camNames.length;
+      hudCamMode.textContent = state.camNames[state.camMode];
+    }
+
+    document.getElementById('btn-reset-car').addEventListener('click', resetCarPosition);
+    document.getElementById('btn-cam').addEventListener('click', toggleCameraMode);
+    document.getElementById('btn-load-demo').addEventListener('click', () => {
+      createDemoCar();
+      resetCarPosition();
+    });
+
+    document.getElementById('btn-fullscreen').addEventListener('click', () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.();
+      } else {
+        document.exitFullscreen?.();
+      }
+    });
+
+    // Inputs de Arquivo
+    document.getElementById('input-fbx').addEventListener('change', (e) => loadFBXFile(e.target.files[0]));
+    document.getElementById('input-texture').addEventListener('change', (e) => loadTextureFile(e.target.files[0]));
+
+    // Sliders & Botões de Ajuste
+    document.getElementById('ctrl-scale').addEventListener('input', (e) => {
+      state.userScale = parseFloat(e.target.value);
+      document.getElementById('val-scale').textContent = state.userScale.toFixed(2) + 'x';
+      applyTransforms();
+    });
+
+    document.querySelectorAll('.rot-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.userRotDeg = parseInt(btn.dataset.rot, 10);
+        document.getElementById('val-rot').textContent = state.userRotDeg + '°';
+        document.querySelectorAll('.rot-btn').forEach((b) => {
+          b.className = 'rot-btn py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 transition';
+        });
+        btn.className = 'rot-btn py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition';
+        applyTransforms();
+      });
+    });
+
+    document.getElementById('ctrl-offset-y').addEventListener('input', (e) => {
+      state.userOffsetY = parseFloat(e.target.value);
+      document.getElementById('val-offset-y').textContent = state.userOffsetY.toFixed(2) + ' m';
+      applyTransforms();
+    });
+
+    document.getElementById('ctrl-flipy').addEventListener('change', (e) => {
+      state.flipY = e.target.checked;
+      applyMaterialAndTexture();
+    });
+
+    document.getElementById('ctrl-roughness').addEventListener('input', (e) => {
+      state.roughness = parseFloat(e.target.value);
+      document.getElementById('val-roughness').textContent = state.roughness.toFixed(2);
+      applyMaterialAndTexture();
+    });
+
+    document.getElementById('ctrl-metalness').addEventListener('input', (e) => {
+      state.metalness = parseFloat(e.target.value);
+      document.getElementById('val-metalness').textContent = state.metalness.toFixed(2);
+      applyMaterialAndTexture();
+    });
+
+    document.getElementById('ctrl-mat-type').addEventListener('change', (e) => {
+      state.matType = e.target.value;
+      applyMaterialAndTexture();
+    });
+
+    document.getElementById('btn-apply-restart').addEventListener('click', () => {
+      applyMaterialAndTexture();
+      applyTransforms();
+      resetCarPosition();
+      setStatus('Ajustes aplicados e carro reposicionado na largada!', 'success');
+    });
+
+    // Resize Responsivo
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // =========================================================================
+    // LOOP DE FÍSICA, CÂMERA E RENDERIZAÇÃO
+    // =========================================================================
+    const clock = new THREE.Clock();
+    let fpsFrames = 0;
+    let fpsTime = 0;
+
+    function updatePhysics(dt) {
+      // Aceleração / Freio / Ré
+      let accelInput = 0;
+      if (state.keys.forward) {
+        accelInput = 1;
+        if (state.speed < 0) state.speed += state.braking * dt;
+        else state.speed += state.acceleration * dt;
+      } else if (state.keys.backward) {
+        accelInput = -1;
+        if (state.speed > 0) state.speed -= state.braking * dt;
+        else state.speed -= (state.acceleration * 0.75) * dt;
+      } else {
+        // Atrito natural
+        if (Math.abs(state.speed) < 0.25) state.speed = 0;
+        else state.speed -= Math.sign(state.speed) * state.friction * dt;
+      }
+
+      // Freio de mão (derrapagem)
+      if (state.keys.handbrake) {
+        state.speed -= Math.sign(state.speed) * state.braking * 0.9 * dt;
+        state.driftFactor = THREE.MathUtils.lerp(state.driftFactor, 1.45, dt * 6);
+      } else {
+        state.driftFactor = THREE.MathUtils.lerp(state.driftFactor, 1.0, dt * 6);
+      }
+
+      state.speed = THREE.MathUtils.clamp(state.speed, state.maxReverse, state.maxSpeed);
+
+      // Direção proporcional à velocidade
+      let steerInput = 0;
+      if (state.keys.left) steerInput += 1;
+      if (state.keys.right) steerInput -= 1;
+
+      const speedRatio = Math.min(Math.abs(state.speed) / 8, 1);
+      const directionSign = state.speed >= 0 ? 1 : -1;
+      state.heading += steerInput * state.steerSpeed * speedRatio * state.driftFactor * directionSign * dt;
+
+      // Movimentação (+Z local é a frente do carro)
+      const forwardX = Math.sin(state.heading);
+      const forwardZ = Math.cos(state.heading);
+      state.position.x += forwardX * state.speed * dt;
+      state.position.z += forwardZ * state.speed * dt;
+
+      // Limites suaves da arena ampliada
+      const maxX = 360;
+      const maxZ = 210;
+      if (Math.abs(state.position.x) > maxX) state.position.x = Math.sign(state.position.x) * maxX;
+      if (Math.abs(state.position.z) > maxZ) state.position.z = Math.sign(state.position.z) * maxZ;
+
+      // Altura do solo (inclui rampas de salto)
+      const prevGroundY = state.groundY;
+      state.groundY = getGroundHeightAt(state.position.x, state.position.z);
+
+      // Física vertical (Pulo + Gravidade + Coyote Time)
+      if (!state.isGrounded) {
+        state.velocityY -= state.gravity * dt;
+        state.position.y += state.velocityY * dt;
+        state.coyoteTime = Math.max(0, state.coyoteTime - dt);
+
+        if (state.position.y <= state.groundY) {
+          const impactSpeed = Math.abs(state.velocityY);
+          state.position.y = state.groundY;
+          state.velocityY = 0;
+          state.isGrounded = true;
+          state.coyoteTime = state.coyoteDuration;
+          state.landingCompression = Math.min(0.28, impactSpeed * 0.018);
+          spawnDustBurst(state.position.x, state.groundY, state.position.z, 14, 1.8);
+        }
+      } else {
+        // Se saiu do topo de uma rampa em velocidade, decola suavemente
+        if (prevGroundY > state.groundY + 0.35 && Math.abs(state.speed) > 10) {
+          state.isGrounded = false;
+          state.velocityY = Math.max(6.5, Math.abs(state.speed) * 0.22);
+          spawnDustBurst(state.position.x, prevGroundY, state.position.z, 10, 1.4);
+        } else {
+          state.position.y = state.groundY;
+          state.coyoteTime = state.coyoteDuration;
+        }
+      }
+
+      // Acompanha as sombras com a posição do carro
+      dirLight.position.set(state.position.x + 80, 140, state.position.z + 60);
+      dirLight.target.position.copy(state.position);
+
+      // Recuperação suave da compressão da suspensão ao aterrissar
+      state.landingCompression = THREE.MathUtils.lerp(state.landingCompression, 0, dt * 10);
+      carBodyTilt.position.y = -state.landingCompression;
+
+      // Atualiza objeto raiz
+      carRoot.position.copy(state.position);
+      carRoot.rotation.y = state.heading;
+
+      // Inclinação leve da carroceria (roll/pitch + inclinação ao subir/descer no pulo)
+      const targetRoll = -steerInput * speedRatio * 0.065;
+      const airPitch = !state.isGrounded ? THREE.MathUtils.clamp(-state.velocityY * 0.022, -0.26, 0.26) : 0;
+      const targetPitch = state.isGrounded ? -accelInput * 0.03 : airPitch;
+      state.bodyRoll = THREE.MathUtils.lerp(state.bodyRoll, targetRoll, dt * 8);
+      state.bodyPitch = THREE.MathUtils.lerp(state.bodyPitch, targetPitch, dt * 7);
+      carBodyTilt.rotation.z = state.bodyRoll;
+      carBodyTilt.rotation.x = state.bodyPitch;
+
+      // Indicador discreto de altura quando no ar
+      const altitude = Math.max(0, state.position.y - state.groundY);
+      if (!state.isGrounded && altitude > 0.08) {
+        hudAirBox.classList.remove('hidden');
+        hudAirBox.classList.add('flex');
+        hudAirDivider.classList.remove('hidden');
+        hudAltitude.textContent = altitude.toFixed(1) + 'm';
+      } else {
+        hudAirBox.classList.add('hidden');
+        hudAirBox.classList.remove('flex');
+        hudAirDivider.classList.add('hidden');
+      }
+
+      // Animação das rodas do carro demo
+      if (state.isDemoCar && demoWheels.length === 4) {
+        const wheelSpin = state.speed * dt * 2.2;
+        demoWheels.forEach((w, idx) => {
+          w.children[0].rotation.x += wheelSpin;
+          w.children[1].rotation.x += wheelSpin;
+          if (idx < 2) {
+            w.rotation.y = THREE.MathUtils.lerp(w.rotation.y, steerInput * 0.45, dt * 10);
+          }
+        });
+      }
+
+      // Atualiza HUD
+      const kmh = Math.round(Math.abs(state.speed) * 3.6);
+      hudSpeed.textContent = kmh;
+
+      if (Math.abs(state.speed) < 0.4) {
+        hudGear.textContent = 'N';
+      } else if (state.speed < 0) {
+        hudGear.textContent = 'R';
+      } else if (kmh < 28) {
+        hudGear.textContent = '1';
+      } else if (kmh < 58) {
+        hudGear.textContent = '2';
+      } else if (kmh < 88) {
+        hudGear.textContent = '3';
+      } else if (kmh < 120) {
+        hudGear.textContent = '4';
+      } else {
+        hudGear.textContent = '5';
+      }
+    }
+
+    function updateCamera(dt) {
+      const fx = Math.sin(state.heading);
+      const fz = Math.cos(state.heading);
+
+      let desiredPos = new THREE.Vector3();
+      let desiredLook = new THREE.Vector3(state.position.x + fx * 4, state.position.y + 1.2, state.position.z + fz * 4);
+
+      if (state.camMode === 0) {
+        // Perseguição padrão
+        desiredPos.set(
+          state.position.x - fx * 11,
+          state.position.y + 4.8,
+          state.position.z - fz * 11
+        );
+      } else if (state.camMode === 1) {
+        // Próxima
+        desiredPos.set(
+          state.position.x - fx * 6.5,
+          state.position.y + 2.6,
+          state.position.z - fz * 6.5
+        );
+      } else {
+        // Aérea
+        desiredPos.set(
+          state.position.x - fx * 14,
+          state.position.y + 26,
+          state.position.z - fz * 14
+        );
+        desiredLook.set(state.position.x, state.position.y, state.position.z);
+      }
+
+      const smooth = 1 - Math.exp(-7 * dt);
+      state.camPos.lerp(desiredPos, smooth);
+      state.camLook.lerp(desiredLook, smooth);
+
+      camera.position.copy(state.camPos);
+      camera.lookAt(state.camLook);
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.elapsedTime;
+
+      updatePhysics(dt);
+      updateCollectibleTires(dt, elapsed);
+      updateCollectibleCans(dt, elapsed);
+      updateShieldOrbs(dt, elapsed);
+      updateGiantDynamites(dt, elapsed);
+      updateDustParticles(dt);
+      updateCamera(dt);
+      drawMinimap();
+
+      // Movimento suave das nuvens no céu
+      for (let i = 0; i < clouds.length; i++) {
+        clouds[i].position.x += clouds[i].userData.speed * dt;
+        if (clouds[i].position.x > 650) clouds[i].position.x = -650;
+      }
+
+      renderer.render(scene, camera);
+
+      // Contador de FPS
+      fpsFrames++;
+      fpsTime += dt;
+      if (fpsTime >= 0.5) {
+        hudFps.textContent = Math.round(fpsFrames / fpsTime);
+        fpsFrames = 0;
+        fpsTime = 0;
+      }
+    }
+
+    // Inicialização
+    window.addEventListener('load', () => {
+      createDemoCar();
+      resetCarPosition();
+      animate();
+    });
+  </script>
+</body>
+</html>
